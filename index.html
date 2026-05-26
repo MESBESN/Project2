@@ -16,6 +16,9 @@
   <button id="close-sidebar-btn" aria-label="Close menu">✕</button>
   <nav class="sidebar-nav">
     <div class="nav-item" id="nav-dashboard">🏠 Dashboard</div>
+    <div class="nav-item" id="nav-pomodoro">🍅 Pomodoro</div>
+    <div class="nav-item" id="nav-journal">📔 Journal<span class="nav-dot" id="journal-nav-dot"></span></div>
+    <div class="nav-item" id="nav-todo">📋 To-Do</div>
     <div class="nav-item" id="nav-profile">👤 Profile</div>
     <div class="nav-item" id="nav-settings">⚙️ Settings</div>
   </nav>
@@ -244,6 +247,71 @@
     <p class="section-label">Recent Reflections</p>
     <div class="notes-timeline" id="detail-notes"></div>
   </div><!-- /#habit-detail-view -->
+
+  <div id="pomodoro-view" style="display:none;">
+    <button id="pomodoro-back-btn">← Back to Dashboard</button>
+    <div class="pomodoro-inner">
+      <p class="pomo-eyebrow">FOCUS TOOL</p>
+      <h2 class="pomo-title">Pomodoro Timer</h2>
+      <p class="pomo-mode-label" id="pomo-mode-label">⚡ Focus Session</p>
+      <div class="pomo-ring-wrap">
+        <svg class="pomo-ring" viewBox="0 0 200 200">
+          <circle class="pomo-ring-track" cx="100" cy="100" r="92"/>
+          <circle class="pomo-ring-progress" id="pomo-ring-progress" cx="100" cy="100" r="92"/>
+        </svg>
+        <div class="pomo-time" id="pomo-time">25:00</div>
+      </div>
+      <div class="pomo-controls">
+        <button class="btn-pomo-primary" id="pomo-start-btn">▶ Start</button>
+        <button class="btn-pomo-secondary" id="pomo-reset-btn">↺ Reset</button>
+        <button class="btn-pomo-secondary" id="pomo-skip-btn">Skip →</button>
+      </div>
+      <div class="pomo-stats">
+        <div class="pomo-stat"><span class="pomo-stat-num" id="pomo-sessions-today">0</span><span class="pomo-stat-lbl">Sessions Today</span></div>
+        <div class="pomo-stat"><span class="pomo-stat-num" id="pomo-total-time">0m</span><span class="pomo-stat-lbl">Focus Today</span></div>
+      </div>
+      <div class="pomo-settings">
+        <label>Work <input type="number" id="pomo-work-min" min="1" max="120" value="25"> min</label>
+        <label>Break <input type="number" id="pomo-break-min" min="1" max="60" value="5"> min</label>
+      </div>
+    </div>
+  </div><!-- /#pomodoro-view -->
+
+  <div id="journal-view" style="display:none;">
+    <button id="journal-back-btn">← Back to Dashboard</button>
+    <div class="journal-inner">
+      <p class="journal-eyebrow">DAILY JOURNAL</p>
+      <h2 class="journal-title">Today's Reflection</h2>
+      <p class="journal-date" id="journal-today-date"></p>
+      <textarea id="journal-today-text" placeholder="What happened today? What did you learn? How do you feel? One entry, every day — that's the deal."></textarea>
+      <div class="journal-actions">
+        <span class="journal-char-count" id="journal-char-count">0 chars</span>
+        <button class="btn-journal-save" id="journal-save-btn">Save Today's Entry</button>
+      </div>
+      <div class="journal-status" id="journal-status"></div>
+      <p class="section-label" style="margin-top:40px">Recent Entries <span id="journal-history-count"></span></p>
+      <div id="journal-timeline"></div>
+    </div>
+  </div><!-- /#journal-view -->
+
+  <div id="todo-view" style="display:none;">
+    <button id="todo-back-btn">← Back to Dashboard</button>
+    <div class="todo-inner">
+      <p class="todo-eyebrow">DAILY FOCUS</p>
+      <h2 class="todo-title">Today's To-Do</h2>
+      <p class="todo-date" id="todo-today-date"></p>
+      <div class="todo-progress-block">
+        <div class="todo-progress-meta">
+          <span id="todo-progress-text">0 of 0 tasks completed</span>
+          <span id="todo-progress-pct">0%</span>
+        </div>
+        <div class="todo-progress-track">
+          <div class="todo-progress-fill" id="todo-progress-fill"></div>
+        </div>
+      </div>
+      <div id="todo-list"></div>
+    </div>
+  </div><!-- /#todo-view -->
 
 </div><!-- /.container -->
 </div><!-- /#dashboard -->

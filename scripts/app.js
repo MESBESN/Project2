@@ -1257,6 +1257,513 @@ function setDateDisplay() {
     new Date().toLocaleDateString(undefined,{weekday:'long',year:'numeric',month:'long',day:'numeric'});
 }
 
+/* ─── POMODORO ─── */
+const KEY_POMODORO = 'lifeTracker_pomodoro';
+const POMO_RING_CIRC = 578; // 2π × r (r=92) ≈ 578
+let pomoState = {
+  mode:'idle',          // 'idle' | 'work' | 'break' | 'paused'
+  prevMode:'work',      // last running mode (used when paused)
+  endTime:null,         // ms timestamp when current session ends
+  remaining:null,       // ms remaining when paused
+  workMin:25,
+  breakMin:5,
+  sessionsToday:0,
+  totalSecondsToday:0,
+  lastDate:todayKey()
+};
+let _pomoInterval = null;
+let _origPageTitle = document.title;
+
+function loadPomoState() {
+  try {
+    const raw = localStorage.getItem(KEY_POMODORO);
+    if (!raw) return;
+    pomoState = { ...pomoState, ...JSON.parse(raw) };
+  } catch {}
+  if (pomoState.lastDate !== todayKey()) {
+    pomoState.sessionsToday = 0;
+    pomoState.totalSecondsToday = 0;
+    pomoState.lastDate = todayKey();
+    savePomoState();
+  }
+  // If a running session expired while page was closed, settle it
+  if ((pomoState.mode==='work' || pomoState.mode==='break') && pomoState.endTime && pomoState.endTime <= Date.now()) {
+    pomoSettleExpired();
+  }
+}
+function savePomoState() { localStorage.setItem(KEY_POMODORO, JSON.stringify(pomoState)); }
+
+function pomoDurationSec(mode) {
+  if (mode === 'break') return Math.max(60, (pomoState.breakMin||5)*60);
+  return Math.max(60, (pomoState.workMin||25)*60);
+}
+function pomoActiveMode() {
+  return pomoState.mode === 'paused' ? (pomoState.prevMode||'work') : pomoState.mode;
+}
+function pomoRemainingSec() {
+  if (pomoState.mode === 'paused') return Math.max(0, Math.round((pomoState.remaining||0)/1000));
+  if (pomoState.mode === 'idle')   return pomoDurationSec('work');
+  if (!pomoState.endTime) return 0;
+  return Math.max(0, Math.round((pomoState.endTime - Date.now())/1000));
+}
+function formatPomoTime(sec) {
+  const m = Math.floor(sec/60).toString().padStart(2,'0');
+  const s = Math.max(0,sec%60).toString().padStart(2,'0');
+  return `${m}:${s}`;
+}
+
+function renderPomo() {
+  const modeEl = document.getElementById('pomo-mode-label');
+  if (!modeEl) return;
+  const active   = pomoActiveMode();
+  const isBreak  = active === 'break';
+  const isIdle   = pomoState.mode === 'idle';
+  const isRun    = pomoState.mode === 'work' || pomoState.mode === 'break';
+  const isPaused = pomoState.mode === 'paused';
+
+  modeEl.textContent = isBreak ? '☕ Break Time' : '⚡ Focus Session';
+  modeEl.classList.toggle('break-mode', isBreak);
+
+  const baseMode = isIdle ? 'work' : active;
+  const total    = pomoDurationSec(baseMode);
+  const remain   = isIdle ? total : pomoRemainingSec();
+  document.getElementById('pomo-time').textContent = formatPomoTime(remain);
+
+  const ring = document.getElementById('pomo-ring-progress');
+  const pct  = total > 0 ? remain/total : 1;
+  ring.style.strokeDashoffset = (POMO_RING_CIRC * (1 - pct)).toFixed(2);
+  ring.classList.toggle('break-color', isBreak);
+
+  const startBtn = document.getElementById('pomo-start-btn');
+  startBtn.textContent = isRun ? '⏸ Pause' : isPaused ? '▶ Resume' : '▶ Start';
+
+  document.getElementById('pomo-sessions-today').textContent = pomoState.sessionsToday;
+  document.getElementById('pomo-total-time').textContent = Math.round(pomoState.totalSecondsToday/60) + 'm';
+
+  // Don't clobber user input mid-edit — only refresh when not focused
+  const wIn = document.getElementById('pomo-work-min');
+  const bIn = document.getElementById('pomo-break-min');
+  if (wIn && document.activeElement !== wIn) wIn.value = pomoState.workMin;
+  if (bIn && document.activeElement !== bIn) bIn.value = pomoState.breakMin;
+
+  // Tab title reflects live timer when running
+  document.title = isRun
+    ? `${formatPomoTime(remain)} · ${isBreak?'Break':'Focus'} — Life Tracker`
+    : _origPageTitle;
+}
+
+function _beep(freq=880, dur=320) {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = ctx.createOscillator(); const gain = ctx.createGain();
+    osc.connect(gain); gain.connect(ctx.destination);
+    osc.frequency.value = freq; gain.gain.value = 0.06;
+    osc.start();
+    setTimeout(() => { osc.stop(); ctx.close(); }, dur);
+  } catch {}
+}
+
+function pomoStartInterval() {
+  if (_pomoInterval) clearInterval(_pomoInterval);
+  _pomoInterval = setInterval(pomoTick, 1000);
+}
+function pomoStopInterval() {
+  if (_pomoInterval) { clearInterval(_pomoInterval); _pomoInterval = null; }
+}
+function pomoTick() {
+  if (pomoState.mode !== 'work' && pomoState.mode !== 'break') return;
+  const remain = pomoRemainingSec();
+  if (pomoState.mode === 'work') {
+    pomoState.totalSecondsToday = (pomoState.totalSecondsToday||0) + 1;
+    if ((pomoState.totalSecondsToday % 15) === 0) savePomoState();
+  }
+  if (remain <= 0) { pomoComplete(); return; }
+  renderPomo();
+}
+
+function pomoComplete() {
+  const wasWork = pomoState.mode === 'work';
+  pomoStopInterval();
+  if (wasWork) {
+    pomoState.sessionsToday = (pomoState.sessionsToday||0) + 1;
+    pomoState.mode = 'break';
+    pomoState.endTime = Date.now() + pomoDurationSec('break')*1000;
+    pomoState.remaining = null;
+    savePomoState();
+    showToast('🎉 Focus session done! Take a ' + pomoState.breakMin + '-min break.');
+    _beep(880, 280); setTimeout(()=>_beep(1100, 280), 320);
+    pomoStartInterval();
+  } else {
+    // Break finished → auto-start next focus session
+    pomoState.mode    = 'work';
+    pomoState.endTime = Date.now() + pomoDurationSec('work') * 1000;
+    pomoState.remaining = null;
+    savePomoState();
+    showToast('🎯 Break over — next focus session started!');
+    _beep(660, 280);
+    pomoStartInterval();
+  }
+  renderPomo();
+}
+
+function pomoSettleExpired() {
+  // Called when the timer expired while the page was closed.
+  // Advance state silently without playing sounds.
+  if (pomoState.mode === 'work') {
+    pomoState.sessionsToday = (pomoState.sessionsToday||0) + 1;
+    pomoState.totalSecondsToday = (pomoState.totalSecondsToday||0) + pomoDurationSec('work');
+    pomoState.mode = 'idle';
+    pomoState.endTime = null;
+  } else if (pomoState.mode === 'break') {
+    pomoState.mode = 'idle';
+    pomoState.endTime = null;
+  }
+  pomoState.remaining = null;
+  savePomoState();
+}
+
+function pomoStart() {
+  if (pomoState.mode === 'work' || pomoState.mode === 'break') {
+    // Pause
+    pomoState.remaining = pomoState.endTime - Date.now();
+    pomoState.prevMode  = pomoState.mode;
+    pomoState.mode      = 'paused';
+    pomoStopInterval();
+  } else if (pomoState.mode === 'paused') {
+    pomoState.mode    = pomoState.prevMode || 'work';
+    pomoState.endTime = Date.now() + (pomoState.remaining||0);
+    pomoState.remaining = null;
+    pomoStartInterval();
+  } else {
+    pomoState.mode    = 'work';
+    pomoState.endTime = Date.now() + pomoDurationSec('work')*1000;
+    pomoState.remaining = null;
+    pomoStartInterval();
+  }
+  savePomoState();
+  renderPomo();
+}
+function pomoReset() {
+  pomoStopInterval();
+  pomoState.mode = 'idle';
+  pomoState.endTime = null;
+  pomoState.remaining = null;
+  savePomoState();
+  renderPomo();
+}
+function pomoSkip() {
+  if (pomoState.mode === 'idle') return;
+  pomoComplete();
+}
+
+/* ─── JOURNAL ─── */
+const KEY_JOURNAL = 'lifeTracker_journal';
+const JOURNAL_HISTORY_MAX = 7;
+let _journalEditingDate = null; // null = today; 'YYYY-MM-DD' = editing past
+
+function loadJournal() {
+  try { return JSON.parse(localStorage.getItem(KEY_JOURNAL) || '{}') || {}; }
+  catch { return {}; }
+}
+function saveJournalAll(all) { localStorage.setItem(KEY_JOURNAL, JSON.stringify(all)); }
+
+// Returns the text string for a date (handles both old string format and new {text,savedAt} format)
+function getJournalText(dateKey) {
+  const raw = loadJournal()[dateKey];
+  if (!raw) return '';
+  return (typeof raw === 'object' && raw.text) ? raw.text : String(raw);
+}
+
+// Save with {text, savedAt} schema; delete if empty
+function setJournalEntry(dateKey, text) {
+  const all = loadJournal();
+  const t = (text || '').trim();
+  if (t) all[dateKey] = { text: t, savedAt: new Date().toISOString() };
+  else delete all[dateKey];
+  saveJournalAll(all);
+}
+
+function hasJournalToday() { return !!loadJournal()[todayKey()]; }
+
+function refreshJournalNavDot() {
+  const dot = document.getElementById('journal-nav-dot');
+  if (dot) dot.classList.toggle('active', !hasJournalToday());
+}
+
+function _journalFriendlyDate(dateKey) {
+  return new Date(dateKey + 'T00:00:00')
+    .toLocaleDateString(undefined, { weekday:'long', month:'long', day:'numeric', year:'numeric' });
+}
+
+function _journalShortDate(dateKey) {
+  return new Date(dateKey + 'T00:00:00')
+    .toLocaleDateString(undefined, { month:'short', day:'numeric', year:'numeric' });
+}
+
+function renderJournalView() {
+  const today = todayKey();
+  const editing = _journalEditingDate || today;
+  const ta      = document.getElementById('journal-today-text');
+  const dateLabel = document.getElementById('journal-today-date');
+  const titleEl  = document.querySelector('.journal-title');
+  const saveBtn  = document.getElementById('journal-save-btn');
+  const statusEl = document.getElementById('journal-status');
+
+  // Populate textarea
+  ta.value = getJournalText(editing);
+
+  if (editing === today) {
+    titleEl.textContent  = "Write one honest reflection today.";
+    dateLabel.textContent = _journalFriendlyDate(today);
+    saveBtn.textContent  = 'Save Today\'s Journal';
+  } else {
+    titleEl.textContent  = 'Editing Past Entry';
+    dateLabel.textContent = _journalFriendlyDate(editing);
+    saveBtn.textContent  = 'Update Entry';
+  }
+
+  // Status indicator (only for today's entry)
+  if (editing === today && statusEl) {
+    if (hasJournalToday()) {
+      const entry = loadJournal()[today];
+      const when = entry && entry.savedAt
+        ? ' · saved at ' + new Date(entry.savedAt).toLocaleTimeString(undefined, {hour:'2-digit', minute:'2-digit'})
+        : '';
+      statusEl.className = 'journal-status done';
+      statusEl.innerHTML = `<span class="journal-status-dot"></span>Journal completed today${when}`;
+    } else {
+      statusEl.className = 'journal-status pending';
+      statusEl.innerHTML = `<span class="journal-status-dot"></span>Not written yet — write one honest reflection before the day ends.`;
+    }
+  } else if (statusEl) {
+    statusEl.innerHTML = '';
+    statusEl.className = 'journal-status';
+  }
+
+  updateJournalCharCount();
+  renderJournalHistory(today);
+}
+
+function renderJournalHistory(today) {
+  const tl  = document.getElementById('journal-timeline');
+  const cntEl = document.getElementById('journal-history-count');
+  const all = loadJournal();
+  const past = Object.entries(all)
+    .filter(([dk]) => dk !== today)
+    .sort((a, b) => b[0].localeCompare(a[0]))
+    .slice(0, JOURNAL_HISTORY_MAX);
+
+  if (cntEl) cntEl.textContent = past.length ? `(${past.length})` : '';
+
+  if (!past.length) {
+    tl.innerHTML = `<div class="journal-empty">No past entries yet — your story begins today.</div>`;
+    return;
+  }
+
+  tl.innerHTML = past.map(([dk, raw]) => {
+    const text    = (typeof raw === 'object' && raw.text) ? raw.text : String(raw);
+    const savedAt = (typeof raw === 'object' && raw.savedAt)
+      ? new Date(raw.savedAt).toLocaleTimeString(undefined, {hour:'2-digit', minute:'2-digit'})
+      : '';
+    const preview = text.length > 110 ? escHtml(text.slice(0, 110)) + '…' : escHtml(text);
+    return `<div class="journal-entry">
+      <div class="journal-entry-header">
+        <span class="journal-entry-date">${_journalShortDate(dk)}</span>
+        ${savedAt ? `<span class="journal-saved-at">${savedAt}</span>` : ''}
+        <div class="journal-entry-actions">
+          <button class="btn-journal-edit" data-journal-edit="${dk}" title="Edit">✏️</button>
+          <button class="btn-journal-del"  data-journal-del="${dk}"  title="Delete">🗑️</button>
+        </div>
+      </div>
+      <div class="journal-entry-preview">${preview}</div>
+    </div>`;
+  }).join('');
+}
+
+function updateJournalCharCount() {
+  const ta = document.getElementById('journal-today-text');
+  const el = document.getElementById('journal-char-count');
+  if (ta && el) el.textContent = ta.value.length + ' chars';
+}
+
+/* ─── TO-DO VIEW ─── */
+function renderTodoView() {
+  const dateEl = document.getElementById('todo-today-date');
+  if (dateEl) dateEl.textContent =
+    new Date().toLocaleDateString(undefined, { weekday:'long', month:'long', day:'numeric' });
+
+  const active       = getOrderedHabits();
+  const journalDone  = hasJournalToday();
+  const restedCount  = active.filter(h => state.effort[h.id] === 'rest').length;
+  const loggedHabits = active.filter(h => typeof state.effort[h.id] === 'number');
+  const denom        = (active.length - restedCount) + 1; // +1 journal
+  const numerator    = loggedHabits.length + (journalDone ? 1 : 0);
+  const pct          = denom > 0 ? Math.round(numerator / denom * 100) : 0;
+
+  const progText = document.getElementById('todo-progress-text');
+  const progPct  = document.getElementById('todo-progress-pct');
+  const progFill = document.getElementById('todo-progress-fill');
+  if (progText) progText.textContent = `${numerator} of ${denom} tasks completed`;
+  if (progPct)  progPct.textContent  = pct + '%';
+  if (progFill) progFill.style.width = pct + '%';
+
+  const high = [], medium = [], low = [], rest = [];
+  active.forEach(h => {
+    const score  = typeof h.score === 'number' ? h.score : 50;
+    const effort = state.effort[h.id];
+    const isRest   = effort === 'rest';
+    const isLogged = typeof effort === 'number';
+    const item = { habit:h, score, isLogged, isRest, effort };
+    if (isRest)         rest.push(item);
+    else if (score>=70) high.push(item);
+    else if (score>=40) medium.push(item);
+    else                low.push(item);
+  });
+  [high, medium, low].forEach(g => g.sort((a,b) => b.score - a.score));
+
+  function itemHtml(item, pClass, pLabel) {
+    const cat   = CATS[item.habit.cat] || CATS.health;
+    const doneC = item.isLogged ? ' done' : item.isRest ? ' rest' : '';
+    const icon  = item.isLogged ? '✅' : item.isRest ? '💤' : '○';
+    const meta  = item.isLogged
+      ? `<span class="todo-score-badge">✓ ${item.effort}% effort</span>`
+      : item.isRest ? `<span class="todo-score-badge">💤 rest day</span>`
+      : `<span class="todo-score-badge">${item.score} pts</span>`;
+    return `<div class="todo-item${doneC}" data-todo-habit="${escAttr(item.habit.id)}">
+      <span class="todo-status-icon">${icon}</span>
+      <div class="todo-item-body">
+        <div class="todo-item-name">${escHtml(item.habit.name)}</div>
+        <div class="todo-item-meta">
+          <span style="color:${cat.color}">${cat.icon} ${cat.label}</span>
+          ${meta}
+          <span class="todo-priority ${pClass}">${pLabel}</span>
+        </div>
+      </div>
+      <span class="todo-arrow">→</span>
+    </div>`;
+  }
+
+  let html = '';
+  if (!active.length) {
+    html = `<div class="empty"><span class="em-icon">📋</span>No active habits. Go to Dashboard to add some.</div>`;
+  } else {
+    if (high.length)   html += `<div class="todo-group-label">🔥 High Priority</div>`  + high.map(i=>itemHtml(i,'high','High')).join('');
+    if (medium.length) html += `<div class="todo-group-label">⭐ Medium Priority</div>` + medium.map(i=>itemHtml(i,'medium','Medium')).join('');
+    if (low.length)    html += `<div class="todo-group-label">📌 Low Priority</div>`    + low.map(i=>itemHtml(i,'low','Low')).join('');
+    if (rest.length)   html += `<div class="todo-group-label">💤 Resting Today</div>`  + rest.map(i=>itemHtml(i,'low','Rest')).join('');
+  }
+
+  const jDoneClass = journalDone ? ' journal-done todo-journal-border' : ' todo-journal-border';
+  html += `<div class="todo-group-label">📔 Daily Journal</div>
+    <div class="todo-item${jDoneClass}" id="todo-journal-task">
+      <span class="todo-status-icon">${journalDone ? '✅' : '○'}</span>
+      <div class="todo-item-body">
+        <div class="todo-item-name">Write today's journal</div>
+        <div class="todo-item-meta">
+          <span style="color:var(--gold)">📔 Daily Reflection</span>
+          <span class="todo-score-badge">${journalDone ? '✓ Saved today' : 'Not written yet'}</span>
+        </div>
+      </div>
+      <span class="todo-arrow">→</span>
+    </div>`;
+
+  html += `<div class="todo-future-section">
+    <div class="todo-future-title">💡 Future Improvements Coming</div>
+    <ul class="todo-future-list">
+      <li>AI-generated daily focus order — Claude ranks your tasks by energy and context</li>
+      <li>"Deep work first" mode — surfaces highest-importance habits each morning</li>
+      <li>Overdue tracking — highlights habits you missed yesterday</li>
+      <li>Morning planning vs evening review split mode</li>
+      <li>Energy-based grouping — sort by light / medium / intense effort level</li>
+    </ul>
+  </div>`;
+
+  const listEl = document.getElementById('todo-list');
+  if (listEl) listEl.innerHTML = html;
+}
+
+/* ─── PROFILE MILESTONE PATHWAY ─── */
+function buildMilestones() {
+  const id      = loadIdentity() || {};
+  const hDays   = Object.keys(state.heatmap || {}).length;
+  const archPts = state.archivedLifetimePoints || 0;
+  const jKeys   = Object.keys(loadJournal()).length;
+  const allH    = state.habits.length; // includes archived
+  return [
+    { icon:'🌱', title:'Identity Defined',    desc:'Completed your identity profile and declared your future self.',
+      done: !!(id.future && id.motive) },
+    { icon:'⚡', title:'First Habit Added',   desc:'Added your first habit to start tracking.',
+      done: allH > 0 },
+    { icon:'📅', title:'First Day Completed', desc:'Completed and saved your first day to the heatmap.',
+      done: hDays > 0 },
+    { icon:'📔', title:'First Journal Written', desc:'Wrote your first daily reflection in the journal.',
+      done: jKeys > 0 },
+    { icon:'🔥', title:'7-Day Streak',        desc:'Tracked your habits for a full week.',
+      done: hDays >= 7,
+      progress: hDays < 7 ? { current: hDays, total: 7 } : null },
+    { icon:'💎', title:'100 Lifetime Points', desc:'Earned 100 archived lifetime points.',
+      done: archPts >= 100,
+      progress: archPts < 100 ? { current: archPts, total: 100 } : null },
+    { icon:'🗓️', title:'30-Day Consistency',  desc:'Tracked habits for 30 days total.',
+      done: hDays >= 30,
+      progress: hDays < 30 ? { current: hDays, total: 30 } : null },
+    { icon:'🏆', title:'1000 Lifetime Points', desc:'Reached serious dedication — 1000 archived points.',
+      done: archPts >= 1000,
+      progress: archPts < 1000 ? { current: Math.min(archPts, 1000), total: 1000 } : null },
+  ];
+}
+
+function renderProfileMilestones() {
+  const milestones = buildMilestones();
+  const currentIdx = milestones.findIndex(m => !m.done);
+
+  let html = `<div class="profile-milestone-pathway">
+    <div class="pathway-title">Achievement Pathway</div>
+    <div class="pathway-track">`;
+
+  milestones.forEach((m, i) => {
+    const isDone    = m.done;
+    const isCurrent = i === currentIdx;
+    const isLocked  = !isDone && !isCurrent;
+    const dotClass  = isDone ? 'completed' : isCurrent ? 'current' : 'locked';
+    const dotLabel  = isDone ? '✓' : String(i + 1);
+    const contClass = isCurrent ? 'current' : '';
+    const ttlClass  = isLocked  ? 'locked-title' : '';
+    const descClass = isDone    ? 'done-desc' : '';
+    const descText  = isDone    ? '✓ Completed!' : m.desc;
+
+    let progressHtml = '';
+    if (!isDone && m.progress) {
+      const pct = Math.min(100, Math.round(m.progress.current / m.progress.total * 100));
+      progressHtml = `<div class="pathway-ms-progress-wrap">
+        <div class="pathway-ms-progress"><div class="pathway-ms-progress-fill" style="width:${pct}%"></div></div>
+        <div class="pathway-ms-meta">${m.progress.current.toLocaleString()} / ${m.progress.total.toLocaleString()}</div>
+      </div>`;
+    }
+
+    html += `<div class="pathway-milestone">
+      <div class="pathway-dot ${dotClass}">${dotLabel}</div>
+      <div class="pathway-content ${contClass}">
+        <div class="pathway-ms-title ${ttlClass}">${m.icon} ${m.title}</div>
+        <div class="pathway-ms-desc ${descClass}">${escHtml(descText)}</div>
+        ${progressHtml}
+      </div>
+    </div>`;
+  });
+
+  html += `</div></div>`;
+
+  let section = document.getElementById('profile-milestone-section');
+  if (!section) {
+    section = document.createElement('div');
+    section.id = 'profile-milestone-section';
+    section.style.width = '100%';
+    const inner = document.querySelector('.profile-view-inner');
+    if (inner) inner.appendChild(section);
+  }
+  section.innerHTML = html;
+}
+
 /* ─── BOOT ─── */
 async function boot() {
   applyTheme(loadTheme());
@@ -1265,10 +1772,19 @@ async function boot() {
       CONFIG.ANTHROPIC_API_KEY !== 'YOUR_API_KEY_HERE') {
     setApiKey(CONFIG.ANTHROPIC_API_KEY);
   }
+  loadPomoState();
   showOverlay(); checkNewDay(); setDateDisplay();
   await new Promise(r=>setTimeout(r,1700));
   hideOverlay();
   if (!loadIdentity()) showOnboarding(); else showDashboard();
+  refreshJournalNavDot();
+  // Resume pomodoro ticking if it was running across reload
+  if (pomoState.mode === 'work' || pomoState.mode === 'break') pomoStartInterval();
+  renderPomo();
+  // Gentle daily nudge — only if no journal entry yet today
+  if (loadIdentity() && !hasJournalToday()) {
+    setTimeout(() => showToast('📔 No journal entry yet today — open the Journal from the menu.'), 2200);
+  }
 }
 boot();
 
@@ -1291,27 +1807,104 @@ boot();
 
   /* ── View routing ── */
   function showView(name, habitId){
-    const dash   = document.getElementById('dashboard-view');
-    const prof   = document.getElementById('profile-view');
-    const detail = document.getElementById('habit-detail-view');
-    dash.style.display   = (name === 'dashboard')     ? '' : 'none';
-    prof.style.display   = (name === 'profile')       ? '' : 'none';
-    detail.style.display = (name === 'habit-detail')  ? '' : 'none';
+    const dash    = document.getElementById('dashboard-view');
+    const prof    = document.getElementById('profile-view');
+    const detail  = document.getElementById('habit-detail-view');
+    const pomo    = document.getElementById('pomodoro-view');
+    const journal = document.getElementById('journal-view');
+    const todo    = document.getElementById('todo-view');
+    dash.style.display    = (name === 'dashboard')     ? '' : 'none';
+    prof.style.display    = (name === 'profile')       ? '' : 'none';
+    detail.style.display  = (name === 'habit-detail')  ? '' : 'none';
+    pomo.style.display    = (name === 'pomodoro')      ? '' : 'none';
+    journal.style.display = (name === 'journal')       ? '' : 'none';
+    todo.style.display    = (name === 'todo')          ? '' : 'none';
     document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
     const activeNav = document.getElementById('nav-' + name);
     if (activeNav) activeNav.classList.add('active');
-    if (name === 'profile') populateProfile();
+    if (name === 'profile')      populateProfile();
     if (name === 'habit-detail') renderHabitDetail(habitId);
+    if (name === 'pomodoro')     renderPomo();
+    if (name === 'journal')      { _journalEditingDate = null; renderJournalView(); }
+    if (name === 'todo')         renderTodoView();
     if (name !== 'habit-detail') window.scrollTo({ top:0, behavior:'instant' });
     closeSidebar();
   }
   window._showView = showView;
-  document.getElementById('detail-back-btn').addEventListener('click', () => showView('dashboard'));
+  document.getElementById('detail-back-btn').addEventListener('click',   () => showView('dashboard'));
+  document.getElementById('pomodoro-back-btn').addEventListener('click', () => showView('dashboard'));
+  document.getElementById('journal-back-btn').addEventListener('click',  () => showView('dashboard'));
+  document.getElementById('back-to-dash-btn').addEventListener('click',  () => showView('dashboard'));
+  document.getElementById('todo-back-btn').addEventListener('click',     () => showView('dashboard'));
   document.getElementById('nav-dashboard').addEventListener('click', () => showView('dashboard'));
+  document.getElementById('nav-pomodoro').addEventListener('click',  () => showView('pomodoro'));
+  document.getElementById('nav-journal').addEventListener('click',   () => showView('journal'));
   document.getElementById('nav-profile').addEventListener('click',   () => showView('profile'));
+  document.getElementById('nav-todo').addEventListener('click',      () => showView('todo'));
+  /* todo-list click delegation: habit → dashboard, journal → journal */
+  document.getElementById('todo-list').addEventListener('click', e => {
+    if (e.target.closest('[data-todo-habit]')) { showView('dashboard'); return; }
+    if (e.target.closest('#todo-journal-task')){ showView('journal');   return; }
+  });
   document.getElementById('nav-settings').addEventListener('click',  () => {
     closeSidebar();
     document.getElementById('settings-btn').click();
+  });
+
+  /* ── Pomodoro controls ── */
+  document.getElementById('pomo-start-btn').addEventListener('click', pomoStart);
+  document.getElementById('pomo-reset-btn').addEventListener('click', pomoReset);
+  document.getElementById('pomo-skip-btn').addEventListener('click', pomoSkip);
+  document.getElementById('pomo-work-min').addEventListener('change', function(){
+    const v = parseInt(this.value, 10);
+    if (!isFinite(v) || v < 1) { this.value = pomoState.workMin; return; }
+    pomoState.workMin = Math.min(120, v);
+    savePomoState();
+    if (pomoState.mode === 'idle') renderPomo();
+  });
+  document.getElementById('pomo-break-min').addEventListener('change', function(){
+    const v = parseInt(this.value, 10);
+    if (!isFinite(v) || v < 1) { this.value = pomoState.breakMin; return; }
+    pomoState.breakMin = Math.min(60, v);
+    savePomoState();
+    if (pomoState.mode === 'idle') renderPomo();
+  });
+
+  /* ── Journal controls ── */
+  document.getElementById('journal-today-text').addEventListener('input', updateJournalCharCount);
+  document.getElementById('journal-save-btn').addEventListener('click', () => {
+    const editing = _journalEditingDate || todayKey();
+    const text = document.getElementById('journal-today-text').value.trim();
+    if (!text) {
+      showToast('⚠️ Write something before saving your journal.');
+      document.getElementById('journal-today-text').focus();
+      return;
+    }
+    setJournalEntry(editing, text);
+    _journalEditingDate = null;
+    refreshJournalNavDot();
+    renderJournalView();
+    showToast('📔 Journal saved!');
+  });
+  document.getElementById('journal-timeline').addEventListener('click', e => {
+    const editBtn = e.target.closest('[data-journal-edit]');
+    const delBtn  = e.target.closest('[data-journal-del]');
+    if (editBtn) {
+      _journalEditingDate = editBtn.dataset.journalEdit;
+      renderJournalView();
+      document.getElementById('journal-today-text').focus();
+      window.scrollTo({ top:0, behavior:'smooth' });
+      return;
+    }
+    if (delBtn) {
+      const dk = delBtn.dataset.journalDel;
+      if (!confirm(`Delete entry from ${_journalFriendlyDate(dk)}?\nThis cannot be undone.`)) return;
+      setJournalEntry(dk, '');
+      if (_journalEditingDate === dk) _journalEditingDate = null;
+      refreshJournalNavDot();
+      renderJournalView();
+      showToast('🗑️ Entry deleted.');
+    }
   });
 
   /* ── Theme toggle ── */
@@ -1391,5 +1984,6 @@ boot();
     const pct      = required > 0 ? Math.min(current / required * 100, 100) : 0;
     document.getElementById('profile-points-text').textContent = current.toLocaleString() + ' / ' + required.toLocaleString() + ' pts';
     document.getElementById('profile-points-bar').style.width  = pct.toFixed(4) + '%';
+    renderProfileMilestones();
   }
 })();
