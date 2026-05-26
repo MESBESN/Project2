@@ -1,5 +1,8 @@
 # API key — never commit this
 config.js
 
+# Claude Code local settings
+.claude/
+
 # macOS
 .DS_Store

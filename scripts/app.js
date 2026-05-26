@@ -65,7 +65,21 @@ const FALLBACK_SUGGESTIONS = [
 const KEY_STATE    = 'lifeTracker_v4';
 const KEY_IDENTITY  = 'lifeTracker_identity';
 const KEY_APIKEY    = 'lifeTracker_apiKey';
+const KEY_THEME     = 'lifeTracker_theme';
 const CLAUDE_MODEL  = 'claude-haiku-4-5-20251001';
+
+/* ─── THEME ─── */
+function loadTheme() {
+  const saved = localStorage.getItem(KEY_THEME);
+  if (saved === 'light' || saved === 'dark') return saved;
+  return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
+function setTheme(t) { localStorage.setItem(KEY_THEME, t); }
+function applyTheme(t) {
+  document.documentElement.dataset.theme = t;
+  const btn = document.getElementById('theme-toggle-btn');
+  if (btn) btn.textContent = t === 'dark' ? '☀️ Toggle Light Mode' : '🌙 Toggle Dark Mode';
+}
 
 /* ─── IDENTITY ─── */
 function loadIdentity() {
@@ -1064,6 +1078,7 @@ function setDateDisplay() {
 
 /* ─── BOOT ─── */
 async function boot() {
+  applyTheme(loadTheme());
   // Auto-load API key from config.js if not already saved in localStorage
   if (!getApiKey() && typeof CONFIG !== 'undefined' && CONFIG.ANTHROPIC_API_KEY &&
       CONFIG.ANTHROPIC_API_KEY !== 'YOUR_API_KEY_HERE') {
@@ -1109,6 +1124,14 @@ boot();
     closeSidebar();
     document.getElementById('settings-btn').click();
   });
+
+  /* ── Theme toggle ── */
+  document.getElementById('theme-toggle-btn').addEventListener('click', () => {
+    const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    setTheme(next);
+    applyTheme(next);
+  });
+
   /* ── Milestone collapse ── */
   document.getElementById('toggle-milestones-btn').addEventListener('click', function(){
     const grid = document.getElementById('milestone-grid');
