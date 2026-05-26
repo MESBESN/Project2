@@ -75,9 +75,10 @@ A browser-based habit tracker that uses the Claude Haiku API to score habits, su
 ## Tech Notes
 - **No build tool** — opened via `file://` (no ES modules, no `import`/`export`)
 - **Storage:** `localStorage` only
-  - `KEY_STATE = 'lifeTracker_v4'` — habits, effort, heatmap
+  - `KEY_STATE = 'lifeTracker_v4'` — habits, effort, heatmap, notes
   - `KEY_IDENTITY = 'lifeTracker_identity'` — user profile
   - `KEY_APIKEY = 'lifeTracker_apiKey'` — Anthropic API key
+  - `KEY_THEME = 'lifeTracker_theme'` — `'light'` | `'dark'`
 - **AI Model:** `claude-haiku-4-5-20251001` via direct Anthropic API
 - **State schema v4:**
   ```js
@@ -87,10 +88,16 @@ A browser-based habit tracker that uses the Claude Haiku API to score habits, su
     lastDate: 'YYYY-MM-DD',
     habitOrder: [],       // ordered array of habit IDs
     heatmap: {},          // { 'YYYY-MM-DD': { overall, cats:{}, habits:{} } }
+    notes: {},            // { [habitId]: { 'YYYY-MM-DD': 'reflection text' } }
     archivedLifetimePoints: 0,
     celebrated100: false
   }
   ```
+
+## Feature Map
+- **Dark Mode** — toggle in Settings panel; theme attr lives on `<html>` as `data-theme`
+- **Daily Notes** — 📝 button on each habit row; modal saves per habit/day; last 7 days feed into Sunday AI Review
+- **Habit Detail Page** — click any habit name → shows streak, longest streak, completion rate, avg effort, 90-day mini-heatmap, effort histogram, notes timeline
 
 ---
 
