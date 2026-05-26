@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,600;0,700;1,400&family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<title>Life-Alignment Tracker</title>
+<link rel="stylesheet" href="styles/main.css">
+</head>
+<body>
+
+<!-- SIDEBAR MENU -->
+<aside id="sidebar-menu" aria-label="Navigation menu">
+  <button id="close-sidebar-btn" aria-label="Close menu">✕</button>
+  <nav class="sidebar-nav">
+    <div class="nav-item" id="nav-dashboard">🏠 Dashboard</div>
+    <div class="nav-item" id="nav-profile">👤 Profile</div>
+    <div class="nav-item" id="nav-settings">⚙️ Settings</div>
+  </nav>
+</aside>
+<div id="sidebar-overlay"></div>
+
+<!-- LOADING OVERLAY -->
+<div id="loading-overlay">
+  <div class="ov-icon">⚡</div>
+  <p class="ov-quote" id="ov-quote"></p>
+  <p class="ov-author" id="ov-author"></p>
+  <p class="ov-cat-label" id="ov-cat-label"></p>
+  <div class="ov-dots"><span></span><span></span><span></span></div>
+</div>
+
+<!-- ONBOARDING -->
+<div id="onboarding">
+  <div class="ob-card">
+    <p class="ob-eyebrow">Identity Setup · Step 1 of 1</p>
+    <h1 class="ob-title">Define who you're becoming.</h1>
+    <p class="ob-subtitle">Your answers train the AI engine. Every habit you add is scored against this profile — so the system understands what <em>truly</em> matters for your transformation.</p>
+    <div class="ob-step">
+      <label>Question 1 · Current State</label>
+      <p class="ob-q">Who are you right now?</p>
+      <input type="text" id="ob-current" placeholder="e.g. 20-year-old math engineering student, training 3x/week…" maxlength="300"/>
+    </div>
+    <div class="ob-step">
+      <label>Question 2 · Future State</label>
+      <p class="ob-q">Who are you building yourself to be?</p>
+      <input type="text" id="ob-future" placeholder="e.g. World-class AI/data engineer with elite physique and financial freedom…" maxlength="300"/>
+    </div>
+    <div class="ob-step">
+      <label>Question 3 · Core Motive</label>
+      <p class="ob-q">Why does this matter to you?</p>
+      <input type="text" id="ob-motive" placeholder="e.g. To prove discipline and vision can reshape an entire life…" maxlength="300"/>
+    </div>
+    <div class="ob-step">
+      <label>Question 4 · The Testimony</label>
+      <p class="ob-q">State your commitment — with a deadline and a place.</p>
+      <input type="text" id="ob-testimony" placeholder="e.g., By December 2026, in London, I will be a Senior Developer…" maxlength="400"/>
+    </div>
+    <div class="ob-divider"></div>
+    <button class="btn-primary" id="ob-submit">Begin tracking →</button>
+  </div>
+</div>
+
+<!-- DASHBOARD -->
+<div id="dashboard">
+<div class="container">
+
+  <header>
+    <button id="menu-toggle-btn" aria-label="Open menu"><span></span><span></span><span></span></button>
+    <h1>⚡ Life-Alignment Tracker</h1>
+    <p class="sub">What gets measured, gets mastered.</p>
+    <div id="today-date"></div>
+    <div class="header-controls">
+      <div id="identity-pill" title="Edit Identity Profile">
+        <div class="pill-avatar" id="pill-avatar">?</div>
+        <span id="pill-text">Loading…</span>
+      </div>
+      <button id="edit-key-btn">⚙️ Edit API Key</button>
+      <div class="settings-wrapper">
+        <button class="btn-settings" id="settings-btn">⚙ Settings</button>
+        <div class="settings-panel" id="settings-panel">
+          <div class="settings-archived">🏆 Lifetime Archive: <strong id="archived-pts-display">0</strong> pts</div>
+          <button id="export-btn">📤 Export Data</button>
+          <button id="import-trigger-btn">📥 Import Data</button>
+          <input type="file" id="import-file" accept=".json" style="display:none">
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <div id="dashboard-view">
+  <div id="api-key-panel">
+    <span class="api-icon">🔑</span>
+    <span class="api-label">Anthropic API Key</span>
+    <input type="password" id="api-key-input" placeholder="sk-ant-…  (stored only in your browser)" maxlength="300" autocomplete="off"/>
+    <button class="btn-save-key" id="save-key-btn">Save Key</button>
+    <button class="btn-dismiss-key" id="dismiss-key-btn">Dismiss</button>
+  </div>
+
+  <div id="roadmap-section">
+    <div id="roadmap-state-a">
+      <p class="roadmap-label">⚡ Phase 2 · The Audit</p>
+      <textarea id="life-summary-input" placeholder="Paste your AI-generated life summary here…"></textarea>
+      <div class="roadmap-row">
+        <button class="btn-primary" id="audit-btn" style="width:auto;padding:11px 22px">Analyze Past Efforts</button>
+        <button class="btn-ghost" id="skip-audit-btn">Skip for now</button>
+      </div>
+    </div>
+    <div id="roadmap-state-b" style="display:none">
+      <p class="roadmap-label">🗺️ Your Invisible Blueprint</p>
+      <div id="starting-percentage-display" data-view="percentage">0%</div>
+      <p class="start-pct-label">Starting point — earned before day one</p>
+      <p class="meter-toggle-hint">click to toggle exact points</p>
+      <p class="start-pct-label" id="start-pct-sub" style="margin-top:2px;font-size:0.65rem;color:var(--muted)"></p>
+      <button id="toggle-milestones-btn" class="btn-ghost" style="align-self:center;font-size:0.75rem;padding:7px 16px;margin-bottom:4px">Hide Milestones</button>
+      <div id="milestone-grid"></div>
+    </div>
+  </div>
+
+  <p class="section-label">Score by Category</p>
+  <div class="categories-grid" id="cat-grid"></div>
+
+  <div class="overall-bar">
+    <span class="overall-label">Daily Score</span>
+    <div class="overall-track"><div class="overall-fill" id="overall-fill" style="width:0%"></div></div>
+    <span id="overall-pct">0%</span>
+  </div>
+
+  <p class="section-label">Add a New Habit</p>
+  <div class="form-card">
+    <div class="form-row">
+      <input type="text" id="habit-input" placeholder="e.g. Code for 1 hour, Read ML papers, 20-min run…" maxlength="100" autocomplete="off"/>
+      <select id="cat-select">
+        <option value="health">💪 Health</option>
+        <option value="mindset">🧠 Mindset</option>
+        <option value="wealth">💰 Wealth</option>
+        <option value="relationships">❤️ Relationships</option>
+        <option value="career">🚀 Career</option>
+        <option value="hobbies">🎯 Hobbies</option>
+      </select>
+      <button class="btn-add" id="add-btn">
+        <div class="btn-spinner"></div>
+        <span class="btn-label">+ Add Habit</span>
+      </button>
+    </div>
+  </div>
+
+  <div id="suggestions-section">
+    <div class="suggestions-header">
+      <p class="section-label" style="margin-bottom:0">✨ AI Suggestions</p>
+      <button class="btn-regen" id="regen-btn"><span class="regen-icon">↻</span> Regenerate</button>
+    </div>
+    <div id="sug-container"></div>
+  </div>
+
+  <div class="checklist-header">
+    <p class="section-label" style="margin-bottom:0">Today's Habits</p>
+    <div class="checklist-header-right">
+      <button class="btn-maxout" id="maxout-btn">⚡ Max Out Day</button>
+      <button class="btn-reset" id="reset-btn">↺ Reset Day</button>
+    </div>
+  </div>
+  <div class="habit-list" id="habit-list"></div>
+
+  <!-- 30-Day Heatmap -->
+  <div class="heatmap-section">
+    <p class="section-label">30-Day Activity</p>
+    <div class="heatmap-grid" id="heatmap-grid"></div>
+    <div class="heatmap-legend">
+      <span class="heatmap-legend-label">Less</span>
+      <div class="heatmap-legend-boxes">
+        <div class="heatmap-legend-box" style="background:rgba(74,222,128,0.1)"></div>
+        <div class="heatmap-legend-box" style="background:rgba(74,222,128,0.3)"></div>
+        <div class="heatmap-legend-box" style="background:rgba(74,222,128,0.55)"></div>
+        <div class="heatmap-legend-box" style="background:rgba(74,222,128,0.8)"></div>
+        <div class="heatmap-legend-box" style="background:rgba(74,222,128,1)"></div>
+      </div>
+      <span class="heatmap-legend-label">More</span>
+    </div>
+  </div>
+
+  <!-- Sunday AI Review (only shown on Sundays) -->
+  <div class="sunday-section" id="sunday-section">
+    <div class="sunday-card">
+      <div class="sunday-info">
+        <strong>🤖 Sunday AI Review</strong>
+        <p>Let Claude analyse your full week and deliver a sharp 3-sentence debrief.</p>
+      </div>
+      <button class="btn-sunday" id="sunday-btn">Generate Review</button>
+    </div>
+  </div>
+
+  <!-- Complete Day -->
+  <div class="complete-day-section">
+    <button class="btn-complete-day" id="complete-day-btn">✅ Complete Day</button>
+    <p class="complete-day-sub">Permanently saves today's scores to the heatmap and resets sliders for tomorrow.</p>
+  </div>
+
+</div><!-- /#dashboard-view -->
+
+  <div id="profile-view" style="display:none;">
+    <button id="back-to-dash-btn">← Back to Dashboard</button>
+    <div class="profile-view-inner">
+      <div id="profile-pic-wrapper" title="Click to change photo">
+        <img id="profile-pic-img" src="" alt="Avatar">
+        <input type="file" id="profile-upload" accept="image/*">
+      </div>
+      <input type="text" id="profile-name" class="profile-name-input" placeholder="Your name">
+      <div class="profile-declarations">
+        <span class="sidebar-section-label">Dream</span>
+        <div id="profile-future" class="profile-text-block"></div>
+        <span class="sidebar-section-label">Testimony</span>
+        <div id="profile-testimony" class="profile-text-block"></div>
+      </div>
+      <div class="profile-progress-section">
+        <span class="sidebar-section-label">Progress</span>
+        <div id="profile-points-text" class="profile-points-text"></div>
+        <div class="profile-bar-track"><div id="profile-points-bar"></div></div>
+      </div>
+    </div>
+  </div><!-- /#profile-view -->
+
+</div><!-- /.container -->
+</div><!-- /#dashboard -->
+
+<div id="toast"></div>
+
+<!-- Identity Modal -->
+<div class="modal-overlay" id="id-modal">
+  <div class="modal-box">
+    <p class="modal-title">✏️ Edit Identity Profile</p>
+    <div class="modal-field"><label>Who are you right now?</label><input type="text" id="modal-current" maxlength="300"/></div>
+    <div class="modal-field"><label>Who are you building yourself to be?</label><input type="text" id="modal-future" maxlength="300"/></div>
+    <div class="modal-field"><label>Why does this matter?</label><input type="text" id="modal-motive" maxlength="300"/></div>
+    <div class="modal-footer">
+      <button class="btn-ghost" id="modal-cancel">Cancel</button>
+      <button class="btn-save-modal" id="modal-save">Save changes</button>
+    </div>
+  </div>
+</div>
+
+<!-- Sunday Review Modal -->
+<div class="modal-overlay" id="review-modal">
+  <div class="modal-box review-modal-box">
+    <p class="modal-title">🤖 Weekly AI Review</p>
+    <div class="review-text" id="review-text"></div>
+    <div class="modal-footer">
+      <button class="btn-save-modal" id="review-close">Close</button>
+    </div>
+  </div>
+</div>
+
+<script src="config.js"></script>
+<script src="scripts/app.js"></script>
+</body>
+</html>
