@@ -96,18 +96,49 @@ function todayKey() { return new Date().toISOString().slice(0,10); }
 
 function freshState() {
   return { habits:[], effort:{}, lastDate:todayKey(),
-           habitOrder:[], heatmap:{}, archivedLifetimePoints:0, celebrated100:false };
+           habitOrder:[], heatmap:{}, notes:{}, archivedLifetimePoints:0, celebrated100:false };
 }
 
 function applyDefaults(s) {
   s.heatmap               = s.heatmap               ?? {};
   s.habitOrder            = s.habitOrder            ?? (s.habits||[]).map(h=>h.id);
+  s.notes                 = s.notes                 ?? {};
   s.archivedLifetimePoints= s.archivedLifetimePoints ?? 0;
   s.celebrated100         = s.celebrated100         ?? false;
   s.habits = (s.habits||[]).map(h => ({ ...h, archived: h.archived ?? false }));
   const idSet = new Set(s.habits.map(h=>h.id));
   s.habitOrder = (s.habitOrder||[]).filter(id => idSet.has(id));
   return s;
+}
+
+/* ─── NOTES ─── */
+function getNote(habitId, dateKey) {
+  return (state.notes?.[habitId]?.[dateKey]) || '';
+}
+function setNote(habitId, dateKey, text) {
+  if (!state.notes) state.notes = {};
+  if (!state.notes[habitId]) state.notes[habitId] = {};
+  const trimmed = (text || '').trim();
+  if (trimmed) state.notes[habitId][dateKey] = trimmed;
+  else delete state.notes[habitId][dateKey];
+  saveState();
+}
+function hasNoteToday(habitId) {
+  return !!getNote(habitId, todayKey());
+}
+function collectRecentNotes(days = 7) {
+  const out = [];
+  const today = new Date();
+  const habitMap = Object.fromEntries(state.habits.map(h => [h.id, h.name]));
+  for (let i = days - 1; i >= 0; i--) {
+    const d = new Date(today); d.setDate(d.getDate() - i);
+    const dk = d.toISOString().slice(0,10);
+    Object.keys(state.notes || {}).forEach(hid => {
+      const txt = state.notes[hid]?.[dk];
+      if (txt) out.push(`${dk} · ${habitMap[hid] || 'unknown'}: ${txt}`);
+    });
+  }
+  return out.join('\n');
 }
 
 function loadState() {
@@ -617,6 +648,7 @@ function renderList() {
     item.setAttribute('draggable','true');
     item.dataset.habitId=habit.id;
 
+    const noteFilled = hasNoteToday(habit.id);
     item.innerHTML=`
       <div class="habit-top">
         <span class="drag-handle" title="Drag to reorder">⠿</span>
@@ -625,6 +657,7 @@ function renderList() {
         ${streakHtml}
         <span class="cat-badge">${cat.icon} ${cat.label}</span>
         ${scoreBadgeHTML(habit.score)}
+        <button class="btn-note${noteFilled?' has-note':''}" data-note="${habit.id}" title="${noteFilled?'Edit today&#39;s reflection':'Add a daily reflection'}">📝</button>
         <button class="btn-archive" data-archive="${habit.id}" title="Archive this habit">📦</button>
         <button class="btn-del" data-del="${habit.id}" title="Delete habit">×</button>
       </div>
@@ -788,18 +821,44 @@ _habitList.addEventListener('input',e=>{
   if (prev) prev.textContent=`${val}% · ${pts} pts${hasStreak(id)?' 🔥':''}`;
 });
 
-/* Click delegation: Log / Rest / Edit / Delete / Archive */
+/* Click delegation: Log / Rest / Edit / Delete / Archive / Note */
 _habitList.addEventListener('click',e=>{
   const logBtn=e.target.closest('.btn-log');
   const restBtn=e.target.closest('.btn-rest');
   const editBtn=e.target.closest('.btn-edit-effort');
   const delBtn=e.target.closest('[data-del]');
   const archBtn=e.target.closest('[data-archive]');
+  const noteBtn=e.target.closest('[data-note]');
   if (logBtn) { const id=logBtn.dataset.id; const sl=document.querySelector(`.effort-slider[data-id="${id}"]`); setEffort(id,sl?parseInt(sl.value,10):100); }
   if (restBtn)  markRest(restBtn.dataset.rest);
   if (editBtn)  clearEffort(editBtn.dataset.edit);
   if (delBtn)   deleteHabit(delBtn.dataset.del);
   if (archBtn)  archiveHabit(archBtn.dataset.archive);
+  if (noteBtn)  openNoteModal(noteBtn.dataset.note);
+});
+
+/* ─── NOTE MODAL ─── */
+let _noteEditingHabitId = null;
+function openNoteModal(habitId) {
+  const habit = state.habits.find(h => h.id === habitId); if (!habit) return;
+  _noteEditingHabitId = habitId;
+  document.getElementById('note-modal-habit').textContent = habit.name;
+  document.getElementById('note-modal-text').value = getNote(habitId, todayKey());
+  document.getElementById('note-modal').classList.add('open');
+  setTimeout(() => document.getElementById('note-modal-text').focus(), 50);
+}
+function closeNoteModal() {
+  document.getElementById('note-modal').classList.remove('open');
+  _noteEditingHabitId = null;
+}
+document.getElementById('note-modal-cancel').addEventListener('click', closeNoteModal);
+document.getElementById('note-modal-save').addEventListener('click', () => {
+  if (!_noteEditingHabitId) return closeNoteModal();
+  const text = document.getElementById('note-modal-text').value;
+  setNote(_noteEditingHabitId, todayKey(), text);
+  closeNoteModal();
+  render();
+  showToast(text.trim() ? '📝 Reflection saved.' : '🗑️ Reflection cleared.');
 });
 
 /* ─── SUNDAY AI REVIEW ─── */
@@ -833,8 +892,10 @@ document.getElementById('sunday-btn').addEventListener('click',async()=>{
   if (lines.length<2){ showToast('⚠️ Not enough data yet — complete a few days first!'); btn.disabled=false; btn.textContent='Generate Review'; return; }
 
   const profile=loadIdentity();
+  const notes=collectRecentNotes(7);
+  const notesBlock=notes ? `\n\nMy reflections this week:\n${notes}` : '';
   const system=`You are a warm, direct, and precise performance coach. Keep it sharp — no filler.`;
-  const user=`My habit tracker data for the past week:\n\n${lines.join('\n')}\n\nGoal: "${profile?.future||'personal excellence'}"\nMotive: "${profile?.motive||''}"\n\nWrite a 3-sentence weekly review: (1) name my single strongest performance day or category with a specific compliment, (2) name my weakest area with one concrete action I can take THIS week to fix it, (3) set one energising and focused intention for next week. Be direct and personal — no generic coaching speak.`;
+  const user=`My habit tracker data for the past week:\n\n${lines.join('\n')}${notesBlock}\n\nGoal: "${profile?.future||'personal excellence'}"\nMotive: "${profile?.motive||''}"\n\nWrite a 3-sentence weekly review: (1) name my single strongest performance day or category with a specific compliment, (2) name my weakest area with one concrete action I can take THIS week to fix it, (3) set one energising and focused intention for next week. Be direct and personal — no generic coaching speak. ${notes ? 'Reference my reflections where relevant.' : ''}`;
 
   try {
     const text=await callClaude(system,user,300);
