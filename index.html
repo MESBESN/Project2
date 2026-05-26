@@ -222,6 +222,29 @@
     </div>
   </div><!-- /#profile-view -->
 
+  <div id="habit-detail-view" style="display:none;">
+    <button id="detail-back-btn">← Back to Dashboard</button>
+    <div class="detail-header">
+      <h2 id="detail-habit-name"></h2>
+      <div class="detail-meta">
+        <span class="detail-cat-badge" id="detail-cat-badge"></span>
+        <span class="detail-ai-score" id="detail-ai-score"></span>
+      </div>
+    </div>
+    <div class="detail-stats-grid">
+      <div class="stat-card"><span class="stat-label">Current Streak</span><span class="stat-value" id="detail-streak">0</span></div>
+      <div class="stat-card"><span class="stat-label">Longest Streak</span><span class="stat-value" id="detail-longest">0</span></div>
+      <div class="stat-card"><span class="stat-label">Completion Rate</span><span class="stat-value" id="detail-rate">0%</span></div>
+      <div class="stat-card"><span class="stat-label">Avg Effort</span><span class="stat-value" id="detail-avg">0%</span></div>
+    </div>
+    <p class="section-label">90-Day Activity</p>
+    <div class="heatmap-grid detail-heatmap-grid" id="detail-heatmap"></div>
+    <p class="section-label">Effort Distribution</p>
+    <div class="effort-histogram" id="detail-histogram"></div>
+    <p class="section-label">Recent Reflections</p>
+    <div class="notes-timeline" id="detail-notes"></div>
+  </div><!-- /#habit-detail-view -->
+
 </div><!-- /.container -->
 </div><!-- /#dashboard -->
 

@@ -573,6 +573,124 @@ function renderHeatmap() {
   }
 }
 
+/* ─── HABIT DETAIL ─── */
+function _longestStreak(habitId) {
+  const dates = Object.keys(state.heatmap || {}).sort();
+  let longest = 0, current = 0, prev = null;
+  for (const dk of dates) {
+    const eff = state.heatmap[dk]?.habits?.[habitId];
+    const active = typeof eff === 'number' && eff > 0;
+    if (active) {
+      if (prev) {
+        const a = new Date(prev), b = new Date(dk);
+        const diff = Math.round((b - a) / 86400000);
+        current = diff === 1 ? current + 1 : 1;
+      } else current = 1;
+      if (current > longest) longest = current;
+      prev = dk;
+    } else { current = 0; prev = null; }
+  }
+  return longest;
+}
+
+function _habitStats(habitId) {
+  const efforts = [];
+  Object.values(state.heatmap || {}).forEach(d => {
+    const e = d?.habits?.[habitId];
+    if (typeof e === 'number') efforts.push(e);
+  });
+  const todayEff = state.effort[habitId];
+  if (typeof todayEff === 'number') efforts.push(todayEff);
+  const habit = state.habits.find(h => h.id === habitId);
+  const created = habit?.created ? new Date(habit.created) : null;
+  const daysSinceCreated = created ? Math.max(1, Math.floor((Date.now() - created.getTime()) / 86400000) + 1) : efforts.length || 1;
+  const completionRate = Math.round((efforts.length / daysSinceCreated) * 100);
+  const avgEffort = efforts.length ? Math.round(efforts.reduce((a,b) => a+b, 0) / efforts.length) : 0;
+  const buckets = [0, 0, 0, 0]; // 0-25, 25-50, 50-75, 75-100
+  efforts.forEach(e => {
+    const i = e < 25 ? 0 : e < 50 ? 1 : e < 75 ? 2 : 3;
+    buckets[i]++;
+  });
+  return { completionRate: Math.min(100, completionRate), avgEffort, buckets, totalLogged: efforts.length };
+}
+
+function renderHabitDetail(habitId) {
+  const habit = state.habits.find(h => h.id === habitId);
+  if (!habit) { window._showView && window._showView('dashboard'); return; }
+  const cat = CATS[habit.cat] || CATS.health;
+
+  document.getElementById('detail-habit-name').textContent = habit.name;
+  const catBadge = document.getElementById('detail-cat-badge');
+  catBadge.textContent = `${cat.icon} ${cat.label}`;
+  catBadge.style.background = `${cat.color}22`;
+  catBadge.style.color = cat.color;
+  const aiScore = document.getElementById('detail-ai-score');
+  aiScore.textContent = typeof habit.score === 'number' ? `AI Importance: ${habit.score} pts` : 'AI Importance: —';
+
+  document.getElementById('detail-streak').textContent  = getStreakCount(habitId);
+  document.getElementById('detail-longest').textContent = _longestStreak(habitId);
+  const stats = _habitStats(habitId);
+  document.getElementById('detail-rate').textContent = stats.completionRate + '%';
+  document.getElementById('detail-avg').textContent  = stats.avgEffort + '%';
+
+  // 90-day mini-heatmap (per-habit)
+  const grid = document.getElementById('detail-heatmap'); grid.innerHTML = '';
+  for (let i = 89; i >= 0; i--) {
+    const d = new Date(); d.setDate(d.getDate() - i);
+    const dk = d.toISOString().slice(0,10);
+    const label = d.toLocaleDateString(undefined, { month:'short', day:'numeric' });
+    let eff = null;
+    if (i === 0) {
+      const e = state.effort[habitId];
+      if (typeof e === 'number') eff = e;
+    } else {
+      const e = state.heatmap?.[dk]?.habits?.[habitId];
+      if (typeof e === 'number') eff = e;
+    }
+    const cell = document.createElement('div'); cell.className = 'hm-cell';
+    if (eff !== null) {
+      const op = (0.15 + eff/100 * 0.85).toFixed(2);
+      cell.style.background = `${cat.color}${Math.round(parseFloat(op)*255).toString(16).padStart(2,'0')}`;
+      cell.style.borderColor = cat.color;
+      cell.title = `${label}: ${eff}%`;
+    } else {
+      cell.style.background = 'var(--bg-warm)';
+      cell.style.borderColor = 'var(--border)';
+      cell.title = `${label}: No data`;
+    }
+    grid.appendChild(cell);
+  }
+
+  // Effort histogram
+  const histo = document.getElementById('detail-histogram'); histo.innerHTML = '';
+  const labels = ['0–25%', '25–50%', '50–75%', '75–100%'];
+  const maxBucket = Math.max(1, ...stats.buckets);
+  stats.buckets.forEach((count, i) => {
+    const bar = document.createElement('div'); bar.className = 'hist-bar';
+    const heightPct = (count / maxBucket) * 100;
+    bar.innerHTML = `
+      <div class="hist-bar-fill" style="height:${heightPct}%;opacity:${0.45 + (i*0.18)}"></div>
+      <div class="hist-count">${count}</div>
+      <div class="hist-label">${labels[i]}</div>`;
+    histo.appendChild(bar);
+  });
+
+  // Notes timeline
+  const notesEl = document.getElementById('detail-notes'); notesEl.innerHTML = '';
+  const habitNotes = state.notes?.[habitId] || {};
+  const entries = Object.entries(habitNotes).sort((a,b) => b[0].localeCompare(a[0])).slice(0, 30);
+  if (!entries.length) {
+    notesEl.innerHTML = `<div class="notes-empty">No reflections yet — click 📝 on the dashboard to add one for today.</div>`;
+  } else {
+    entries.forEach(([dk, text]) => {
+      const friendly = new Date(dk + 'T00:00:00').toLocaleDateString(undefined, { weekday:'long', month:'short', day:'numeric' });
+      const entry = document.createElement('div'); entry.className = 'note-entry';
+      entry.innerHTML = `<div class="note-date">${friendly}</div><div class="note-text">${escHtml(text)}</div>`;
+      notesEl.appendChild(entry);
+    });
+  }
+}
+
 /* ─── RENDER ─── */
 let _prevOverall=-1;
 function render(){ renderGrid(); renderList(); renderHeatmap(); updateArchivedDisplay(); syncRoadmapUI(); }
@@ -653,7 +771,7 @@ function renderList() {
       <div class="habit-top">
         <span class="drag-handle" title="Drag to reorder">⠿</span>
         <div class="h-dot"></div>
-        <div class="h-name${(isLogged&&effortVal>0)||isRest?' done':''}">${escHtml(habit.name)}</div>
+        <div class="h-name clickable${(isLogged&&effortVal>0)||isRest?' done':''}" data-detail="${habit.id}" title="View full history">${escHtml(habit.name)}</div>
         ${streakHtml}
         <span class="cat-badge">${cat.icon} ${cat.label}</span>
         ${scoreBadgeHTML(habit.score)}
@@ -821,7 +939,7 @@ _habitList.addEventListener('input',e=>{
   if (prev) prev.textContent=`${val}% · ${pts} pts${hasStreak(id)?' 🔥':''}`;
 });
 
-/* Click delegation: Log / Rest / Edit / Delete / Archive / Note */
+/* Click delegation: Log / Rest / Edit / Delete / Archive / Note / Detail */
 _habitList.addEventListener('click',e=>{
   const logBtn=e.target.closest('.btn-log');
   const restBtn=e.target.closest('.btn-rest');
@@ -829,12 +947,14 @@ _habitList.addEventListener('click',e=>{
   const delBtn=e.target.closest('[data-del]');
   const archBtn=e.target.closest('[data-archive]');
   const noteBtn=e.target.closest('[data-note]');
-  if (logBtn) { const id=logBtn.dataset.id; const sl=document.querySelector(`.effort-slider[data-id="${id}"]`); setEffort(id,sl?parseInt(sl.value,10):100); }
-  if (restBtn)  markRest(restBtn.dataset.rest);
-  if (editBtn)  clearEffort(editBtn.dataset.edit);
-  if (delBtn)   deleteHabit(delBtn.dataset.del);
-  if (archBtn)  archiveHabit(archBtn.dataset.archive);
-  if (noteBtn)  openNoteModal(noteBtn.dataset.note);
+  const detailEl=e.target.closest('[data-detail]');
+  if (logBtn) { const id=logBtn.dataset.id; const sl=document.querySelector(`.effort-slider[data-id="${id}"]`); setEffort(id,sl?parseInt(sl.value,10):100); return; }
+  if (restBtn) { markRest(restBtn.dataset.rest); return; }
+  if (editBtn) { clearEffort(editBtn.dataset.edit); return; }
+  if (delBtn)  { deleteHabit(delBtn.dataset.del); return; }
+  if (archBtn) { archiveHabit(archBtn.dataset.archive); return; }
+  if (noteBtn) { openNoteModal(noteBtn.dataset.note); return; }
+  if (detailEl && window._showView) window._showView('habit-detail', detailEl.dataset.detail);
 });
 
 /* ─── NOTE MODAL ─── */
@@ -1170,15 +1290,23 @@ boot();
   overlay.addEventListener('click', closeSidebar);
 
   /* ── View routing ── */
-  function showView(name){
-    document.getElementById('dashboard-view').style.display = name === 'profile' ? 'none' : '';
-    document.getElementById('profile-view').style.display   = name === 'profile' ? ''     : 'none';
+  function showView(name, habitId){
+    const dash   = document.getElementById('dashboard-view');
+    const prof   = document.getElementById('profile-view');
+    const detail = document.getElementById('habit-detail-view');
+    dash.style.display   = (name === 'dashboard')     ? '' : 'none';
+    prof.style.display   = (name === 'profile')       ? '' : 'none';
+    detail.style.display = (name === 'habit-detail')  ? '' : 'none';
     document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
     const activeNav = document.getElementById('nav-' + name);
     if (activeNav) activeNav.classList.add('active');
     if (name === 'profile') populateProfile();
+    if (name === 'habit-detail') renderHabitDetail(habitId);
+    if (name !== 'habit-detail') window.scrollTo({ top:0, behavior:'instant' });
     closeSidebar();
   }
+  window._showView = showView;
+  document.getElementById('detail-back-btn').addEventListener('click', () => showView('dashboard'));
   document.getElementById('nav-dashboard').addEventListener('click', () => showView('dashboard'));
   document.getElementById('nav-profile').addEventListener('click',   () => showView('profile'));
   document.getElementById('nav-settings').addEventListener('click',  () => {
